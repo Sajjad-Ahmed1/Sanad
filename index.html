@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>سَنَد — مساعدك على الحاسبة</title>
+<meta name="description" content="سَنَد: مساعد صوتي يحچي عراقي، يسمعك ويرتب ملفاتك ويسوي شغلك على الحاسبة.">
+<meta name="theme-color" content="#0E0D0B">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230E0D0B'/%3E%3Ccircle cx='32' cy='32' r='14' fill='none' stroke='%23D68A58' stroke-width='3'/%3E%3Ccircle cx='32' cy='32' r='4' fill='%23ECE0C6'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <canvas id="sand"></canvas>
+  <div id="grain"></div>
+
+  <header>
+    <div class="brand"><span class="mark">سَنَد</span><span class="sub">مساعدك على الحاسبة</span></div>
+    <div class="right">
+      <div class="conn"><i id="dot"></i><span id="connTxt">…</span></div>
+      <button id="gear" aria-label="الإعدادات"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+    </div>
+  </header>
+
+  <section id="caption"><p id="you"></p><p id="him"></p></section>
+
+  <aside id="feed" aria-live="polite"><h3>شنو دا يسوي</h3><ol id="acts"></ol></aside>
+
+  <footer>
+    <div class="bar">
+      <button id="mic" aria-label="احچي"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+      <form id="form"><input id="txt" autocomplete="off" placeholder="احچي، أو اكتب هنا…"></form>
+      <label class="trust" title="ينفذ بدون ما يسألك"><input type="checkbox" id="trust"><span></span><em>ثقة كاملة</em></label>
+    </div>
+    <div class="hint">اضغط <kbd>Space</kbd> مطوّل واحچي</div>
+  </footer>
+
+  <!-- settings -->
+  <div id="settings" hidden>
+    <div class="sheet">
+      <div class="sh-top"><h2>الإعدادات</h2><button id="closeSet" aria-label="سد">✕</button></div>
+
+      <section>
+        <label class="lbl">اسمك</label>
+        <input id="sName" class="field" placeholder="سجاد">
+      </section>
+
+      <section>
+        <label class="lbl">العقل (مجاني)</label>
+        <div class="seg" id="sProv"></div>
+        <input id="sKey" class="field ltr" type="password" placeholder="الصق المفتاح هنا" autocomplete="off">
+        <div class="row"><a id="keyLink" target="_blank" rel="noopener">طلّع مفتاح مجاني ↗</a><button id="testKey" class="chipbtn">جرّب المفتاح</button></div>
+        <p class="note" id="keyNote">المفتاح ينحفظ بمتصفحك بس، وما يروح لأي مكان غير الموديل.</p>
+      </section>
+
+      <section>
+        <label class="lbl">المجلدات اللي يشتغل عليها</label>
+        <ul id="sFolders"></ul>
+        <button id="addFolder" class="chipbtn">+ اربط مجلد</button>
+        <p class="note" id="fsNote">مثلاً: سطح المكتب، المستندات، التنزيلات. سند ما يگدر يوصل لأي شي برّا هالمجلدات.</p>
+      </section>
+
+      <section>
+        <label class="lbl">الصوت</label>
+        <div class="row"><select id="sVoice" class="field"></select><button id="testVoice" class="chipbtn">اسمع</button></div>
+        <p class="note">أحلى صوت عربي ببلاش يطلع بمتصفح <b>Edge</b> (أصوات Natural).</p>
+      </section>
+    </div>
+  </div>
+
+  <div id="perm" hidden>
+    <div class="card">
+      <div class="ph">سَنَد يريد إذنك</div>
+      <div class="pl" id="pl"></div>
+      <code id="pd"></code>
+      <div class="pb"><button data-a="no" class="ghost">لا</button><button data-a="always" class="ghost">اسمح دائماً</button><button data-a="yes" class="solid">اسمح</button></div>
+    </div>
+  </div>
+
+  <div id="wake">
+    <div class="w-in">
+      <div class="w-mark">سَنَد</div>
+      <p>مساعدك الشخصي على حاسبتك. يسمعك، يحچي وياك، وينفذ.</p>
+      <button id="wakeBtn">صحّي سَنَد</button>
+      <small id="wakeNote"></small>
+    </div>
+  </div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
