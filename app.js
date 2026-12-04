@@ -60,40 +60,72 @@ function doneAct(id, err) { const li = document.getElementById('a-' + id); if (l
 
 /* ---------- voice out (free: the browser's own voices) ---------- */
 let voices = [];
+const GOOGLE = '__google';
 function loadVoices() {
-  voices = (speechSynthesis.getVoices() || []).filter((v) => /^ar/i.test(v.lang));
+  voices = ('speechSynthesis' in window ? speechSynthesis.getVoices() || [] : []).filter((v) => /^ar/i.test(v.lang));
   const rank = (v) => (/natural|online/i.test(v.name) ? 0 : 2) + (/ar-IQ/i.test(v.lang) ? 0 : 1);
   voices.sort((a, b) => rank(a) - rank(b));
   const sel = $('#sVoice'); sel.innerHTML = '';
-  if (!voices.length) { sel.innerHTML = '<option>ما بي صوت عربي بهالمتصفح — جرّب Edge</option>'; return; }
   for (const v of voices) { const o = document.createElement('option'); o.value = v.name; o.textContent = `${v.name.replace('Microsoft ', '').replace(' Online (Natural)', ' ✦')} — ${v.lang}`; sel.append(o); }
-  sel.value = voices.some((v) => v.name === cfg.voice) ? cfg.voice : voices[0].name;
+  const g = document.createElement('option'); g.value = GOOGLE; g.textContent = 'صوت Google أونلاين — يشتغل بكل متصفح'; sel.append(g);
+  sel.value = cfg.voice === GOOGLE || voices.some((v) => v.name === cfg.voice) ? cfg.voice : (voices[0]?.name || GOOGLE);
 }
-if ('speechSynthesis' in window) { loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; }
-function speak(text) {
-  setState('speaking'); showHim(text);
+if ('speechSynthesis' in window) speechSynthesis.onvoiceschanged = loadVoices;
+loadVoices();
+
+// Free online Arabic voice (Google Translate's speech). Works where the browser has no Arabic voice.
+const gAudio = new Audio();
+function chunks(text, n = 180) {
+  const out = []; let cur = '';
+  for (const w of text.split(/\s+/)) { if ((cur + ' ' + w).trim().length > n) { if (cur) out.push(cur); cur = w; } else cur = (cur + ' ' + w).trim(); }
+  if (cur) out.push(cur); return out;
+}
+async function googleSpeak(text) {
+  for (const c of chunks(text)) {
+    gAudio.src = 'https://translate.google.com/translate_tts?ie=UTF-8&tl=ar&client=tw-ob&q=' + encodeURIComponent(c);
+    gAudio.playbackRate = 1.08;
+    const ok = await new Promise((res) => {
+      gAudio.onended = () => res(true); gAudio.onerror = () => res(false);
+      gAudio.play().catch(() => res(false));
+    });
+    if (!ok) return false;
+  }
+  return true;
+}
+function systemSpeak(text, voiceName) {
   return new Promise((res) => {
-    const end = () => { if (done) return; done = true; setState('idle'); setTimeout(() => state === 'idle' && $('#feed').classList.remove('show'), 6000); res(); };
-    let done = false;
-    if (!('speechSynthesis' in window)) return setTimeout(end, 320 * text.split(' ').length);
-    speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text);
-    const v = voices.find((x) => x.name === ($('#sVoice').value || cfg.voice)) || voices[0];
-    if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'ar-IQ';
-    u.rate = 1.02;
+    const v = voices.find((x) => x.name === voiceName) || voices[0];
+    if (!v) return res(false);
+    let started = false;
+    const u = new SpeechSynthesisUtterance(text); u.voice = v; u.lang = v.lang; u.rate = 1.02;
+    u.onstart = () => { started = true; };
     u.onboundary = () => { sand.kick(0.18); if (Math.random() < 0.35) sand.nextMode(); };
-    u.onend = end; u.onerror = () => setTimeout(end, 250 * text.split(' ').length);
-    speechSynthesis.speak(u);
-    setTimeout(end, 450 * text.split(' ').length + 4000);
+    u.onend = () => res(true); u.onerror = () => res(started);
+    if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel();
+    setTimeout(() => speechSynthesis.speak(u), 60); // Chrome drops an utterance spoken right after cancel()
+    setTimeout(() => { if (!started) { speechSynthesis.cancel(); res(false); } }, 2500); // silent voice → fall back
   });
 }
+let speakTicket = 0;
+async function speak(text) {
+  const my = ++speakTicket;
+  setState('speaking'); showHim(text);
+  const choice = $('#sVoice').value || cfg.voice;
+  let ok = false;
+  if (choice !== GOOGLE && voices.length) ok = await systemSpeak(text, choice);
+  if (!ok && my === speakTicket) ok = await googleSpeak(text);
+  if (!ok && my === speakTicket) await new Promise((r) => setTimeout(r, 300 * text.split(' ').length));
+  if (my !== speakTicket) return;
+  setState('idle'); setTimeout(() => state === 'idle' && $('#feed').classList.remove('show'), 6000);
+}
+function hush() { speakTicket++; try { speechSynthesis.cancel(); } catch {} gAudio.pause(); }
 
 /* ---------- voice in (free: Chrome / Edge speech recognition) ---------- */
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 let rec, heard = '', listening = false, busy = false;
 async function startListen() {
   if (listening || busy) return;
-  speechSynthesis?.cancel();
+  hush();
   listening = true; heard = ''; $('#mic').classList.add('live'); setState('listening'); showYou(''); $('#him').innerHTML = '';
   try {
     if (!micAnalyser && audioCtx) {
