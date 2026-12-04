@@ -29,6 +29,7 @@ function level(an) { if (!an) return 0; an.getByteTimeDomainData(buf); let s = 0
   if (state === 'listening') robot.level = level(micAnalyser);
   else if (state === 'speaking') robot.level = fakeLevel ? Math.abs(Math.sin(now / 90)) * (0.4 + 0.6 * Math.abs(Math.sin(now / 380))) * 0.16 : level(outAnalyser);
   else robot.level = 0;
+  if (window.__lvl != null) robot.level = window.__lvl; // recording hook
   requestAnimationFrame(feed);
 })(0);
 function setState(s) { state = s; robot.setState(s); if (s === 'thinking') robot.kick(0.5); }
@@ -266,4 +267,4 @@ $('#wakeBtn').onclick = async () => {
   setTimeout(() => speak(`هلا ${cfg.name}، شلونك؟ شنو نسوي اليوم؟`), 3000);
 };
 
-window.sanad = { robot, say, speak, setState, cfg, agent, fs };
+window.sanad = { robot, say, speak, setState, cfg, agent, fs, ui: { showHim, showYou, addAct, doneAct } };
