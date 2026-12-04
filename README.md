@@ -7,7 +7,7 @@
 
 🔗 **جربه:** https://sajjad-ahmed1.github.io/Sanad/
 
-بدل الوجه الأزرق المعتاد، سند **رمل على صفيحة تهتز**. كل ما يحچي، الرمل يرسم أشكال هندسية (Chladni figures)، وأول ما يصحى يكتب «هلا سجاد» بخط الرقعة.
+سند **روبوت سيراميك بلون عاجي** وبيه شاشة نحاسية على وجهه. بالشاشة عيون ترمش وتتابع الماوس، وتكبر لما يسمعك، وتتحول لمقياس صوت لما يحچي. وأول ما يصحى يكتب «هلا سجاد» بخط الرقعة.
 
 ## شلون يشتغل؟ (كله ببلاش)
 
@@ -16,7 +16,7 @@
 | يسمعك | التعرف على الصوت بـ Chrome و Edge | مجاني |
 | يفكر | **Google Gemini** (أو Groq) بمفتاحك | مجاني، بدون بطاقة |
 | يوصل لملفاتك | File System Access بالمتصفح، للمجلدات اللي تختارها بس | مجاني |
-| يحچي | أصوات المتصفح العربية (أحلاها بـ Edge) | مجاني |
+| يحچي | صوت Gemini الطبيعي بنفس المفتاح، وإذا ما اشتغل ينتقل لصوت المتصفح (Edge)، وبعدها لصوت Google | مجاني |
 
 ما بي سيرفر. الموقع كله يشتغل بمتصفحك، ومفتاحك ينحفظ عندك بس.
 
@@ -53,4 +53,4 @@ Gemini المجاني بيه حد للطلبات بالدقيقة وباليوم
 
 ---
 
-**Sanad** — a free, Iraqi-Arabic voice assistant that runs entirely in the browser (GitHub Pages). Speech in/out via the Web Speech API, reasoning via the free Gemini API (or Groq) with function calling, and file actions on user-picked folders via the File System Access API. Cymatic sand visual (Chladni figures) instead of an avatar. MIT License.
+**Sanad** — a free, Iraqi-Arabic voice assistant that runs entirely in the browser (GitHub Pages). Speech in/out via the Web Speech API, reasoning via the free Gemini API (or Groq) with function calling, and file actions on user-picked folders via the File System Access API. An original ceramic robot whose visor shows animated eyes, a live voice meter and greetings. MIT License.

@@ -6,13 +6,21 @@
 <title>سَنَد — مساعدك على الحاسبة</title>
 <meta name="description" content="سَنَد: مساعد صوتي يحچي عراقي، يسمعك ويرتب ملفاتك ويسوي شغلك على الحاسبة.">
 <meta name="theme-color" content="#0E0D0B">
+<meta name="referrer" content="no-referrer">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230E0D0B'/%3E%3Ccircle cx='32' cy='32' r='14' fill='none' stroke='%23D68A58' stroke-width='3'/%3E%3Ccircle cx='32' cy='32' r='4' fill='%23ECE0C6'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="fonts.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <canvas id="sand"></canvas>
   <div id="grain"></div>
+  <main id="stage" data-state="idle">
+    <div class="r-wrap">
+      <div class="r-glow"></div>
+      <img class="r-img" src="robot.jpg" alt="سَنَد" draggable="false">
+      <div class="ear l"></div><div class="ear r"></div>
+      <div class="visor"><canvas></canvas></div>
+    </div>
+  </main>
 
   <header>
     <div class="brand"><span class="mark">سَنَد</span><span class="sub">مساعدك على الحاسبة</span></div>
@@ -63,7 +71,7 @@
       <section>
         <label class="lbl">الصوت</label>
         <div class="row"><select id="sVoice" class="field"></select><button id="testVoice" class="chipbtn">اسمع</button></div>
-        <p class="note">إذا ما طلع صوت، اختار «صوت Google أونلاين». أحلى صوت عربي يطلع بمتصفح <b>Edge</b>.</p>
+        <p class="note" id="voiceNote">أطبع صوت: Gemini بالمفتاح المجاني. وبدونه، أحلى صوت عربي يطلع بمتصفح <b>Edge</b>.</p>
       </section>
     </div>
   </div>

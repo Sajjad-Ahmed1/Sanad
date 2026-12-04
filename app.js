@@ -1,9 +1,9 @@
-import { Sand } from './sand.js';
+import { Robot } from './robot.js';
 import { Agent, PROVIDERS, demoTurn, pickGeminiModel } from './agent.js';
 import * as fs from './files.js';
 
 const $ = (s) => document.querySelector(s);
-const sand = new Sand($('#sand'));
+const robot = new Robot($('#stage'));
 
 /* ---------- settings (kept in this browser only) ---------- */
 const store = {
@@ -16,32 +16,22 @@ const cfg = {
 };
 const isDemo = () => !cfg.key;
 const agent = new Agent(cfg, {
-  activity: (a) => { addAct(a); sand.kick(0.3); },
+  activity: (a) => { addAct(a); robot.kick(0.4); },
   done: (id, err) => doneAct(id, err),
   ask: (p) => askPerm(p),
 });
 
-/* ---------- render loop ---------- */
-let state = 'idle', audioCtx, micAnalyser, speakingLevel = 0;
+/* ---------- levels → robot ---------- */
+let state = 'idle', audioCtx, micAnalyser, outAnalyser, fakeLevel = false;
 const buf = new Uint8Array(1024);
-let last = performance.now(), lastPeak = 0, modeTimer = 0;
 function level(an) { if (!an) return 0; an.getByteTimeDomainData(buf); let s = 0; for (let i = 0; i < buf.length; i++) { const v = (buf[i] - 128) / 128; s += v * v; } return Math.sqrt(s / buf.length); }
-function loop(now) {
-  const dt = Math.min(0.05, (now - last) / 1000); last = now; modeTimer += dt;
-  if (state === 'idle') { sand.targetEnergy = 0.22 + Math.sin(now / 1800) * 0.05; if (modeTimer > 9) { sand.nextMode(); modeTimer = 0; } }
-  if (state === 'listening') { const l = level(micAnalyser); sand.targetEnergy = 0.35 + l * 6; if (l > 0.08 && now - lastPeak > 380) { sand.kick(0.4); lastPeak = now; } if (modeTimer > 2.5) { sand.nextMode(); modeTimer = 0; } }
-  if (state === 'thinking') { sand.targetEnergy = 0.45; if (modeTimer > 1.1) { sand.nextMode(); modeTimer = 0; } }
-  if (state === 'speaking') {
-    // speechSynthesis gives no audio stream: drive the plate from word boundaries + a speech-like envelope
-    const env = Math.abs(Math.sin(now / 95)) * (0.55 + 0.45 * Math.abs(Math.sin(now / 410)));
-    speakingLevel += (env * 0.2 - speakingLevel) * 0.3;
-    sand.targetEnergy = 0.18 + speakingLevel * 4.5;
-  }
-  sand.step(dt); sand.draw();
-  requestAnimationFrame(loop);
-}
-requestAnimationFrame(loop);
-function setState(s) { state = s; modeTimer = 0; if (s === 'thinking') sand.kick(0.5); }
+(function feed(now) {
+  if (state === 'listening') robot.level = level(micAnalyser);
+  else if (state === 'speaking') robot.level = fakeLevel ? Math.abs(Math.sin(now / 90)) * (0.4 + 0.6 * Math.abs(Math.sin(now / 380))) * 0.16 : level(outAnalyser);
+  else robot.level = 0;
+  requestAnimationFrame(feed);
+})(0);
+function setState(s) { state = s; robot.setState(s); if (s === 'thinking') robot.kick(0.5); }
 
 /* ---------- captions + activity ---------- */
 function showHim(text) {
@@ -60,20 +50,79 @@ function doneAct(id, err) { const li = document.getElementById('a-' + id); if (l
 
 /* ---------- voice out (free: the browser's own voices) ---------- */
 let voices = [];
-const GOOGLE = '__google';
+const GOOGLE = '__google', GEMINI = '__gemini';
 function loadVoices() {
   voices = ('speechSynthesis' in window ? speechSynthesis.getVoices() || [] : []).filter((v) => /^ar/i.test(v.lang));
   const rank = (v) => (/natural|online/i.test(v.name) ? 0 : 2) + (/ar-IQ/i.test(v.lang) ? 0 : 1);
   voices.sort((a, b) => rank(a) - rank(b));
   const sel = $('#sVoice'); sel.innerHTML = '';
-  for (const v of voices) { const o = document.createElement('option'); o.value = v.name; o.textContent = `${v.name.replace('Microsoft ', '').replace(' Online (Natural)', ' ✦')} — ${v.lang}`; sel.append(o); }
-  const g = document.createElement('option'); g.value = GOOGLE; g.textContent = 'صوت Google أونلاين — يشتغل بكل متصفح'; sel.append(g);
-  sel.value = cfg.voice === GOOGLE || voices.some((v) => v.name === cfg.voice) ? cfg.voice : (voices[0]?.name || GOOGLE);
+  const opt = (v, t) => { const o = document.createElement('option'); o.value = v; o.textContent = t; sel.append(o); };
+  opt(GEMINI, 'Gemini — أطبع صوت (يحتاج المفتاح المجاني)');
+  for (const v of voices) opt(v.name, `${v.name.replace('Microsoft ', '').replace(' Online (Natural)', ' ✦')} — ${v.lang}`);
+  opt(GOOGLE, 'صوت Google أونلاين');
+  sel.value = [...sel.options].some((o) => o.value === cfg.voice) ? cfg.voice : GEMINI;
 }
 if ('speechSynthesis' in window) speechSynthesis.onvoiceschanged = loadVoices;
 loadVoices();
+const voiceLog = (t, bad) => { const n = $('#voiceNote'); if (n) { n.textContent = t; n.className = 'note ' + (bad ? 'bad' : 'ok'); } };
 
-// Free online Arabic voice (Google Translate's speech). Works where the browser has no Arabic voice.
+// 1) Gemini TTS — natural Arabic, free key; plays through Web Audio so the robot hears real levels
+let ttsModel = null, ttsDead = false;
+async function geminiSpeak(text) {
+  if (!cfg.key || cfg.provider !== 'gemini' || ttsDead) return false;
+  try {
+    if (!ttsModel) {
+      const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': cfg.key } });
+      const ms = ((await r.json()).models || []).map((m) => m.name.replace('models/', '')).filter((n) => /tts/.test(n));
+      ms.sort((a, b) => parseFloat((b.match(/(\d+(\.\d+)?)/) || [0, 0])[1]) - parseFloat((a.match(/(\d+(\.\d+)?)/) || [0, 0])[1]) || (/pro/.test(a) - /pro/.test(b)));
+      if (!ms.length) { ttsDead = true; return false; }
+      ttsModel = ms[0];
+    }
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${ttsModel}:generateContent`, {
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': cfg.key },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: `اقرأ النص التالي بلهجة عراقية، بنبرة دافئة وواثقة وبسرعة طبيعية:\n${text}` }] }],
+        generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Charon' } } } },
+      }),
+    });
+    if (!r.ok) { if (r.status !== 429) ttsDead = true; voiceLog(`صوت Gemini ما اشتغل (${r.status}) — استخدمت بديل`, true); return false; }
+    const j = await r.json();
+    const part = (j.candidates?.[0]?.content?.parts || []).find((p) => p.inlineData?.data);
+    if (!part) return false;
+    const bin = atob(part.inlineData.data), pcm = new Int16Array(bin.length >> 1);
+    for (let i = 0; i < pcm.length; i++) pcm[i] = (bin.charCodeAt(i * 2) | (bin.charCodeAt(i * 2 + 1) << 8)) << 16 >> 16;
+    const rate = +((part.inlineData.mimeType || '').match(/rate=(\d+)/) || [0, 24000])[1];
+    audioCtx ||= new AudioContext(); await audioCtx.resume();
+    const ab = audioCtx.createBuffer(1, pcm.length, rate), ch = ab.getChannelData(0);
+    for (let i = 0; i < pcm.length; i++) ch[i] = pcm[i] / 32768;
+    const src = audioCtx.createBufferSource(); src.buffer = ab;
+    outAnalyser = audioCtx.createAnalyser(); outAnalyser.fftSize = 1024;
+    src.connect(outAnalyser); outAnalyser.connect(audioCtx.destination);
+    fakeLevel = false; current = src;
+    await new Promise((res) => { src.onended = res; src.start(); });
+    voiceLog('الصوت: Gemini ✓');
+    return true;
+  } catch (e) { voiceLog('صوت Gemini ما اشتغل — استخدمت بديل', true); return false; }
+}
+let current = null;
+
+// 2) the browser's own Arabic voice (best in Edge)
+function systemSpeak(text, voiceName) {
+  return new Promise((res) => {
+    const v = voices.find((x) => x.name === voiceName) || voices[0];
+    if (!v) return res(false);
+    let started = false; fakeLevel = true;
+    const u = new SpeechSynthesisUtterance(text); u.voice = v; u.lang = v.lang; u.rate = 1.02;
+    u.onstart = () => { started = true; voiceLog('الصوت: ' + v.name + ' ✓'); };
+    u.onboundary = () => robot.kick(0.15);
+    u.onend = () => res(true); u.onerror = () => res(started);
+    if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel();
+    setTimeout(() => speechSynthesis.speak(u), 60);
+    setTimeout(() => { if (!started) { speechSynthesis.cancel(); res(false); } }, 2500);
+  });
+}
+
+// 3) Google online voice
 const gAudio = new Audio();
 function chunks(text, n = 180) {
   const out = []; let cur = '';
@@ -81,44 +130,36 @@ function chunks(text, n = 180) {
   if (cur) out.push(cur); return out;
 }
 async function googleSpeak(text) {
+  fakeLevel = true;
   for (const c of chunks(text)) {
     gAudio.src = 'https://translate.google.com/translate_tts?ie=UTF-8&tl=ar&client=tw-ob&q=' + encodeURIComponent(c);
-    gAudio.playbackRate = 1.08;
-    const ok = await new Promise((res) => {
-      gAudio.onended = () => res(true); gAudio.onerror = () => res(false);
-      gAudio.play().catch(() => res(false));
-    });
+    const ok = await new Promise((res) => { gAudio.onended = () => res(true); gAudio.onerror = () => res(false); gAudio.play().catch(() => res(false)); });
     if (!ok) return false;
   }
-  return true;
+  voiceLog('الصوت: Google ✓'); return true;
 }
-function systemSpeak(text, voiceName) {
-  return new Promise((res) => {
-    const v = voices.find((x) => x.name === voiceName) || voices[0];
-    if (!v) return res(false);
-    let started = false;
-    const u = new SpeechSynthesisUtterance(text); u.voice = v; u.lang = v.lang; u.rate = 1.02;
-    u.onstart = () => { started = true; };
-    u.onboundary = () => { sand.kick(0.18); if (Math.random() < 0.35) sand.nextMode(); };
-    u.onend = () => res(true); u.onerror = () => res(started);
-    if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel();
-    setTimeout(() => speechSynthesis.speak(u), 60); // Chrome drops an utterance spoken right after cancel()
-    setTimeout(() => { if (!started) { speechSynthesis.cancel(); res(false); } }, 2500); // silent voice → fall back
-  });
-}
+
 let speakTicket = 0;
 async function speak(text) {
   const my = ++speakTicket;
   setState('speaking'); showHim(text);
   const choice = $('#sVoice').value || cfg.voice;
+  const order = choice === GOOGLE ? ['google', 'system'] : choice === GEMINI ? ['gemini', 'system', 'google'] : ['system', 'gemini', 'google'];
   let ok = false;
-  if (choice !== GOOGLE && voices.length) ok = await systemSpeak(text, choice);
-  if (!ok && my === speakTicket) ok = await googleSpeak(text);
-  if (!ok && my === speakTicket) await new Promise((r) => setTimeout(r, 300 * text.split(' ').length));
+  for (const eng of order) {
+    if (ok || my !== speakTicket) break;
+    if (eng === 'gemini') ok = await geminiSpeak(text);
+    if (eng === 'system' && voices.length) ok = await systemSpeak(text, choice);
+    if (eng === 'google') ok = await googleSpeak(text);
+  }
+  if (!ok && my === speakTicket) {
+    voiceLog(cfg.key ? 'ما گدرت أطلّع صوت. جرّب متصفح Edge، وتأكد إن الصوت مو مكتوم.' : 'ما گدرت أطلّع صوت. حط مفتاح Gemini المجاني حتى يحچي بصوت طبيعي، أو افتحني بـ Edge.', true);
+    fakeLevel = true; await new Promise((r) => setTimeout(r, 280 * text.split(' ').length));
+  }
   if (my !== speakTicket) return;
   setState('idle'); setTimeout(() => state === 'idle' && $('#feed').classList.remove('show'), 6000);
 }
-function hush() { speakTicket++; try { speechSynthesis.cancel(); } catch {} gAudio.pause(); }
+function hush() { speakTicket++; try { speechSynthesis.cancel(); } catch {} gAudio.pause(); try { current?.stop(); } catch {} }
 
 /* ---------- voice in (free: Chrome / Edge speech recognition) ---------- */
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -128,7 +169,7 @@ async function startListen() {
   hush();
   listening = true; heard = ''; $('#mic').classList.add('live'); setState('listening'); showYou(''); $('#him').innerHTML = '';
   try {
-    if (!micAnalyser && audioCtx) {
+    if (!micAnalyser) { audioCtx ||= new AudioContext();
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const src = audioCtx.createMediaStreamSource(stream); micAnalyser = audioCtx.createAnalyser(); micAnalyser.fftSize = 2048; src.connect(micAnalyser);
     }
@@ -215,14 +256,14 @@ addEventListener('keydown', (e) => { if (e.code === 'Space' && !typing() && !e.r
 addEventListener('keyup', (e) => { if (e.code === 'Space' && !typing()) { e.preventDefault(); stopListen(); } });
 
 /* ---------- wake + greeting ---------- */
-(async () => { await fs.restore(); status(); await document.fonts.load('700 160px "Aref Ruqaa"', `هلا ${cfg.name}`).catch(() => {}); })();
+(async () => { await fs.restore(); status(); })();
 $('#wakeBtn').onclick = async () => {
-  try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch {}
+  try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); await audioCtx.resume(); } catch {}
   await fs.regrant(); status();
   $('#wake').classList.add('gone');
-  await document.fonts.load('700 160px "Aref Ruqaa"', `هلا ${cfg.name}`).catch(() => {});
-  setTimeout(() => sand.formText(`هلا ${cfg.name}`), 400);
-  setTimeout(() => { sand.releaseText(); sand.kick(0.8); speak(`هلا ${cfg.name}، شلونك؟ شنو نسوي اليوم؟`); }, 3300);
+  await document.fonts.load('700 60px "Aref Ruqaa"', `هلا ${cfg.name}`).catch(() => {});
+  setTimeout(() => robot.showText(`هلا ${cfg.name}`, 2400), 500);
+  setTimeout(() => speak(`هلا ${cfg.name}، شلونك؟ شنو نسوي اليوم؟`), 3000);
 };
 
-window.sanad = { sand, say, speak, setState, cfg, agent, fs };
+window.sanad = { robot, say, speak, setState, cfg, agent, fs };
